@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Team Organization Chart</title>
+    <!-- 외부 라이브러리 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { 
+            font-family: 'Inter', 'Noto Sans KR', sans-serif; 
+            background-color: #f8fafc;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* --- 조직도 연결선 핵심 로직 --- */
+        .org-tree ul {
+            padding-top: 32px;
+            position: relative;
+            display: flex;
+            justify-content: center;
+        }
+
+        .org-li {
+            padding: 32px 10px 0 10px;
+            position: relative;
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* 부모 노드에서 내려오는 중앙 수직선 */
+        .org-ul::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            border-left: 2px solid #cbd5e1;
+            width: 0;
+            height: 32px;
+        }
+
+        /* 카드 바로 위의 작은 수직선 (카드 정중앙 정렬용) */
+        .org-li::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            border-left: 2px solid #cbd5e1;
+            width: 0;
+            height: 32px;
+        }
+
+        /* 수평선 기초 설계 */
+        .org-li::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            border-top: 2px solid #cbd5e1;
+        }
+
+        /* 첫번째 자식의 왼쪽 가로선 제거 */
+        .org-li:first-child::before {
+            left: 50%;
+            border-top-left-radius: 8px;
+        }
+
+        /* 마지막 자식의 오른쪽 가로선 제거 */
+        .org-li:last-child::before {
+            right: 50%;
+            border-top-right-radius: 8px;
+        }
+
+        /* 자식이 하나뿐인 경우 가로선 완전 제거 */
+        .org-li:only-child::before {
+            display: none;
+        }
+
+        /* 최상위 루트 노드의 상단 선 제거 */
+        .org-tree > ul > .org-li::before,
+        .org-tree > ul > .org-li::after {
+            display: none;
+        }
+        .org-tree > ul > .org-li {
+            padding-top: 0;
+        }
+
+        /* 애니메이션 효과 */
+        .node-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Pseudo-fullscreen styling */
+        .fullscreen-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background-color: #f8fafc;
+            overflow: auto;
+        }
+
+        /* 인쇄 설정 */
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white !important; }
+            main { padding: 0 !important; overflow: visible !important; }
+            .org-tree { transform: scale(0.65); transform-origin: top center; }
+            @page { size: landscape; margin: 1cm; }
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo } = React;
+
+        // SVG 아이콘 컴포넌트
+        const Icons = {
+            User: (colorClass) => <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={colorClass || "text-indigo-500"}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>,
+            Building: () => <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-500"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M8 10h.01"/><path d="M16 10h.01"/><path d="M8 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M16 18h.01"/></svg>,
+            Users: () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
+            ChevronDown: () => <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>,
+            ChevronRight: () => <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>,
+            Search: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>,
+            Printer: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/><polyline points="6 9 6 2 18 2 18 9"/></svg>,
+            Maximize: () => <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>,
+            Minimize: () => <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>,
+            ZoomIn: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>,
+            ZoomOut: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>,
+            Rotate: () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        };
+
+        const INITIAL_DATA = {
+            id: "root",
+            title: "Product Team",
+            type: "department",
+            isExpanded: true,
+            subNodes: [
+                {
+                    id: "dev-team",
+                    title: "개발팀",
+                    type: "department",
+                    isExpanded: true,
+                    subNodes: [
+                        { 
+                            id: "backend",
+                            title: "백엔드",
+                            type: "sub-dept",
+                            isExpanded: true,
+                            subNodes: [
+                                { 
+                                    id: "web3",
+                                    title: "WEB 3.0", 
+                                    type: "project",
+                                    isExpanded: true,
+                                    subNodes: [{ id: "p1", title: "지호룡", type: "person", role: "Backend Engineer" }] 
+                                },
+                                { 
+                                    id: "pink-diary",
+                                    title: "핑크다이어리", 
+                                    type: "project",
+                                    isExpanded: true,
+                                    subNodes: [{ id: "p2", title: "미정", type: "person", role: "Backend Engineer" }] 
+                                }
+                            ]
+                        },
+                        { 
+                            id: "frontend", 
+                            title: "프론트엔드", 
+                            type: "sub-dept", 
+                            isExpanded: true, 
+                            subNodes: [{ id: "p3", title: "미정", type: "person", role: "Frontend Engineer" }] 
+                        },
+                        { 
+                            id: "app-dev", 
+                            title: "앱 개발", 
+                            type: "sub-dept", 
+                            isExpanded: true, 
+                            subNodes: [{ id: "p4", title: "이상민", type: "person", role: "App Engineer" }] 
+                        }
+                    ]
+                },
+                { 
+                    id: "design-team", 
+                    title: "디자인팀", 
+                    type: "department", 
+                    isExpanded: true, 
+                    subNodes: [
+                        {
+                            id: "p5",
+                            title: "전유미",
+                            type: "person",
+                            role: "Design Lead",
+                            isExpanded: true,
+                            subNodes: [
+                                { id: "p6", title: "정예리", type: "person", role: "Designer" }
+                            ]
+                        }
+                    ] 
+                },
+                { 
+                    id: "planning-team", 
+                    title: "기획팀", 
+                    type: "department", 
+                    isExpanded: true, 
+                    subNodes: [{ id: "p7", title: "미정", type: "person", role: "Product Planner" }] 
+                }
+            ]
+        };
+
+        const OrgNode = ({ node, isRoot = false, toggleExpand, searchTerm }) => {
+            const hasChildren = node.subNodes && node.subNodes.length > 0;
+            const isMatch = searchTerm && node.title.toLowerCase().includes(searchTerm.toLowerCase());
+            const isPerson = node.type === 'person';
+            const isUndetermined = node.title === '미정';
+
+            // 타이틀 색상 결정 로직
+            const getTitleColorClass = () => {
+                if (isRoot) return "text-white";
+                if (isUndetermined) return "text-rose-500";
+                if (isPerson) return "text-blue-600";
+                return "text-slate-800";
+            };
+
+            return (
+                <li className="org-li">
+                    <div className="flex flex-col items-center relative">
+                        <div 
+                            onClick={() => hasChildren && toggleExpand(node.id)}
+                            className={`
+                                node-card group relative min-w-[150px] p-4 rounded-xl shadow-md border-2 transition-all duration-300 cursor-pointer z-10
+                                ${isRoot ? "bg-indigo-600 border-indigo-700 text-white" : "bg-white border-slate-200 text-slate-800 hover:border-indigo-400"}
+                                ${isMatch ? "ring-4 ring-yellow-400 ring-opacity-50 scale-105" : ""}
+                            `}
+                        >
+                            <div className="flex flex-col items-center gap-1">
+                                <div className="flex items-center gap-2">
+                                    {isPerson 
+                                        ? Icons.User(isUndetermined ? "text-rose-400" : "text-blue-400") 
+                                        : (isRoot ? null : <Icons.Building />)
+                                    }
+                                    <h3 className={`font-bold whitespace-nowrap tracking-tight ${isRoot ? "text-lg" : "text-sm"} ${getTitleColorClass()}`}>
+                                        {node.title}
+                                    </h3>
+                                </div>
+                                {node.role && <span className="text-[10px] opacity-70 font-medium uppercase tracking-wider text-center">{node.role}</span>}
+                            </div>
+
+                            {hasChildren && (
+                                <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-white border border-slate-200 flex items-center justify-center shadow-sm text-slate-500 group-hover:text-indigo-600 transition-colors z-20">
+                                    {node.isExpanded ? <Icons.ChevronDown /> : <Icons.ChevronRight />}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    
+                    {hasChildren && node.isExpanded && (
+                        <ul className="org-ul">
+                            {node.subNodes.map((subNode) => (
+                                <OrgNode 
+                                    key={subNode.id} 
+                                    node={subNode} 
+                                    toggleExpand={toggleExpand} 
+                                    searchTerm={searchTerm}
+                                />
+                            ))}
+                        </ul>
+                    )}
+                </li>
+            );
+        };
+
+        const App = () => {
+            const [data, setData] = useState(INITIAL_DATA);
+            const [isFull, setIsFull] = useState(false);
+            const [searchTerm, setSearchTerm] = useState("");
+            const [zoom, setZoom] = useState(1);
+
+            const toggleExpand = (id) => {
+                const updateNode = (node) => {
+                    if (node.id === id) return { ...node, isExpanded: !node.isExpanded };
+                    if (node.subNodes) return { ...node, subNodes: node.subNodes.map(updateNode) };
+                    return node;
+                };
+                setData(updateNode(data));
+            };
+
+            return (
+                <div className={`${isFull ? 'fullscreen-overlay' : 'min-h-screen'} flex flex-col`}>
+                    <nav className="z-50 bg-white/80 backdrop-blur-md border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4 no-print shadow-sm">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-200">
+                                <Icons.Users />
+                            </div>
+                            <div>
+                                <h1 className="text-xl font-bold text-slate-800 leading-none">Product Team</h1>
+                                <p className="text-[10px] text-slate-500 font-bold mt-1 uppercase tracking-widest">Organization Chart</p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            <div className="relative">
+                                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"><Icons.Search /></div>
+                                <input 
+                                    type="text"
+                                    placeholder="검색..."
+                                    className="pl-10 pr-4 py-2 bg-slate-100 border-none rounded-full text-sm focus:ring-2 focus:ring-indigo-500 w-40 md:w-64 transition-all"
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                />
+                            </div>
+
+                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                                <button onClick={() => setZoom(prev => Math.max(0.4, prev - 0.1))} className="p-1.5 text-slate-500 hover:bg-white hover:shadow-sm rounded-md transition-all"><Icons.ZoomOut /></button>
+                                <button onClick={() => setZoom(1)} className="p-1.5 text-slate-500 hover:bg-white hover:shadow-sm rounded-md transition-all"><Icons.Rotate /></button>
+                                <button onClick={() => setZoom(prev => Math.min(2, prev + 0.1))} className="p-1.5 text-slate-500 hover:bg-white hover:shadow-sm rounded-md transition-all"><Icons.ZoomIn /></button>
+                            </div>
+
+                            <button onClick={() => setIsFull(!isFull)} className="p-2.5 text-slate-600 border border-slate-200 rounded-xl hover:bg-white hover:shadow-sm transition-all">
+                                {isFull ? <Icons.Minimize /> : <Icons.Maximize />}
+                            </button>
+                            <button onClick={() => window.print()} className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white rounded-xl font-semibold text-sm hover:bg-slate-800 shadow-md transition-all active:scale-95">
+                                <Icons.Printer />
+                                <span>PDF</span>
+                            </button>
+                        </div>
+                    </nav>
+
+                    <main className="flex-1 overflow-auto p-8 md:p-16 flex justify-center items-start">
+                        <div className="transition-transform duration-300 origin-top flex justify-center" style={{ transform: `scale(${zoom})` }}>
+                            <div className="org-tree">
+                                <ul className="flex justify-center p-0 list-none m-0">
+                                    <OrgNode node={data} isRoot={true} toggleExpand={toggleExpand} searchTerm={searchTerm} />
+                                </ul>
+                            </div>
+                        </div>
+                    </main>
+
+                    <footer className="bg-white border-t border-slate-200 py-3 px-6 text-center text-xs text-slate-400 font-medium no-print">
+                        © 2026 Product Team • Confidential Internal Data
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
