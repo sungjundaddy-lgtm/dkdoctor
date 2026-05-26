@@ -174,7 +174,16 @@
                                     title: "핑크다이어리", 
                                     type: "project",
                                     isExpanded: true,
-                                    subNodes: [{ id: "p2", title: "미정", type: "person", role: "Backend Engineer" }] 
+                                    subNodes: [
+                                        { 
+                                            id: "p2", 
+                                            title: "미정", 
+                                            type: "person", 
+                                            role: "Backend Engineer",
+                                            isExpanded: true,
+                                            subNodes: [{ id: "p2-sub1", title: "미정", type: "person", role: "Backend Engineer" }]
+                                        }
+                                    ] 
                                 }
                             ]
                         },
@@ -190,7 +199,25 @@
                             title: "앱 개발", 
                             type: "sub-dept", 
                             isExpanded: true, 
-                            subNodes: [{ id: "p4", title: "이상민", type: "person", role: "App Engineer" }] 
+                            subNodes: [
+                                { 
+                                    id: "p4", 
+                                    title: "이상민", 
+                                    type: "person", 
+                                    role: "App Engineer",
+                                    isExpanded: true,
+                                    subNodes: [
+                                        { 
+                                            id: "p4-sub1", 
+                                            title: "미정", 
+                                            type: "person", 
+                                            role: "App Engineer",
+                                            isExpanded: true,
+                                            subNodes: [{ id: "p4-sub2", title: "미정", type: "person", role: "App Engineer" }]
+                                        }
+                                    ]
+                                }
+                            ] 
                         }
                     ]
                 },
@@ -351,7 +378,7 @@
                     </main>
 
                     <footer className="bg-white border-t border-slate-200 py-3 px-6 text-center text-xs text-slate-400 font-medium no-print">
-                        © 2026 DK DOCTOR Product Team • Confidential Internal Data
+                        © 2026 Product Team • Confidential Internal Data
                     </footer>
                 </div>
             );
